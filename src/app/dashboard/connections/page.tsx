@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { 
-  getConnections, 
-  createConnection, 
-  deleteConnection 
+import {
+  getConnections,
+  createConnection,
+  deleteConnection,
+  testConnection
 } from "./actions";
 import { 
   Database, 
@@ -18,7 +19,8 @@ import {
   CheckCircle,
   HelpCircle,
   UploadCloud,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Copy
 } from "lucide-react";
 
 interface Connection {
@@ -28,6 +30,7 @@ interface Connection {
   connectionString: string | null;
   sheetUrl: string | null;
   fileUrl: string | null;
+  rowCount: number | null;
   isActive: boolean;
 }
 
@@ -45,8 +48,14 @@ export default function ConnectionsPage() {
   const [fileName, setFileName] = useState("");
   const [isUploading, setIsUploading] = useState(false);
 
+  // Conteúdo bruto ingerido de verdade
+  const [fileText, setFileText] = useState("");
+  const [fileBase64, setFileBase64] = useState("");
+  const [pastedData, setPastedData] = useState("");
+
   // Estados de Teste de Conexão
   const [testState, setTestState] = useState<"idle" | "testing" | "success" | "error">("idle");
+  const [testMessage, setTestMessage] = useState("");
 
   // Carregar conexões
   const fetchConnections = async () => {
@@ -65,44 +74,63 @@ export default function ConnectionsPage() {
     fetchConnections();
   }, []);
 
-  // Simular teste de conexão
-  const handleTestConnection = () => {
+  // Teste REAL da conexão/fonte
+  const handleTestConnection = async () => {
     if (!name) {
       alert("Por favor, dê um nome para sua fonte de dados.");
       return;
     }
-    
+
     setTestState("testing");
-    setTimeout(() => {
-      // Simula uma resposta positiva sempre para fins de MVP local
-      setTestState("success");
-    }, 1500);
+    setTestMessage("");
+    try {
+      const res = await testConnection({
+        name,
+        type,
+        connectionString: type === "POSTGRESQL" || type === "MYSQL" ? connectionString : undefined,
+        sheetUrl: type === "GOOGLESHEETS" ? sheetUrl : undefined,
+        fileText: type === "CSV_PARQUET_FILE" && fileText ? fileText : undefined,
+        fileBase64: type === "CSV_PARQUET_FILE" && fileBase64 ? fileBase64 : undefined,
+        pastedData: type === "PASTE" ? pastedData : undefined,
+      });
+      setTestState(res.success ? "success" : "error");
+      setTestMessage(res.message);
+    } catch (err: any) {
+      setTestState("error");
+      setTestMessage(err.message || "Falha ao testar a fonte.");
+    }
   };
 
   // Salvar conexão
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Para bancos de dados, exige teste. Para arquivo/planilha, não há como testar de fato.
+
+    // Bancos exigem teste real bem-sucedido. Arquivos/colar são validados na ingestão.
     const requiresTest = type === "POSTGRESQL" || type === "MYSQL";
     if (requiresTest && testState !== "success") {
-      alert("Por favor, teste a conexão antes de salvar!");
+      alert("Teste a conexão com o banco antes de salvar!");
+      return;
+    }
+    if (type === "CSV_PARQUET_FILE" && !fileText && !fileBase64) {
+      alert("Selecione um arquivo CSV ou Excel.");
+      return;
+    }
+    if (type === "PASTE" && !pastedData.trim()) {
+      alert("Cole os dados antes de salvar.");
       return;
     }
 
     startTransition(async () => {
       try {
-        let fileUrl = "";
-        if (type === "CSV_PARQUET_FILE") {
-          fileUrl = `/data/${fileName || "dados_importados.csv"}`;
-        }
-
         await createConnection({
           name,
           type,
           connectionString: type === "POSTGRESQL" || type === "MYSQL" ? connectionString : undefined,
           sheetUrl: type === "GOOGLESHEETS" ? sheetUrl : undefined,
-          fileUrl: type === "CSV_PARQUET_FILE" ? fileUrl : undefined,
+          fileUrl: type === "CSV_PARQUET_FILE" ? `/data/${fileName || "dados.csv"}` : undefined,
+          fileText: type === "CSV_PARQUET_FILE" && fileText ? fileText : undefined,
+          fileBase64: type === "CSV_PARQUET_FILE" && fileBase64 ? fileBase64 : undefined,
+          pastedData: type === "PASTE" ? pastedData : undefined,
         });
 
         // Resetar formulário
@@ -110,14 +138,17 @@ export default function ConnectionsPage() {
         setConnectionString("");
         setSheetUrl("");
         setFileName("");
+        setFileText("");
+        setFileBase64("");
+        setPastedData("");
         setTestState("idle");
+        setTestMessage("");
         setIsModalOpen(false);
 
-        // Recarregar lista
         await fetchConnections();
-      } catch (err) {
+      } catch (err: any) {
         console.error("Erro ao salvar conexão", err);
-        alert("Erro ao salvar no banco de dados.");
+        alert("Erro ao salvar a fonte: " + (err?.message || "erro desconhecido"));
       }
     });
   };
@@ -138,16 +169,38 @@ export default function ConnectionsPage() {
     });
   };
 
-  // Simular upload de arquivo CSV
+  // Upload REAL: lê o conteúdo do arquivo (CSV como texto, Excel como base64)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsUploading(true);
     setFileName(file.name);
-    setTimeout(() => {
+    setFileText("");
+    setFileBase64("");
+    setTestState("idle");
+
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (isExcel) {
+        const bytes = new Uint8Array(reader.result as ArrayBuffer);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        setFileBase64(btoa(binary));
+      } else {
+        setFileText(reader.result as string);
+      }
       setIsUploading(false);
-    }, 1200);
+    };
+    reader.onerror = () => {
+      setIsUploading(false);
+      alert("Não foi possível ler o arquivo.");
+    };
+
+    if (isExcel) reader.readAsArrayBuffer(file);
+    else reader.readAsText(file);
   };
 
   const getConnIcon = (connType: string) => {
@@ -159,6 +212,8 @@ export default function ConnectionsPage() {
         return <FileSpreadsheet className="w-6 h-6 text-emerald-500" />;
       case "CSV_PARQUET_FILE":
         return <FileText className="w-6 h-6 text-purple-500" />;
+      case "PASTE":
+        return <Copy className="w-6 h-6 text-amber-500" />;
       default:
         return <Database className="w-6 h-6 text-muted-foreground" />;
     }
@@ -169,7 +224,8 @@ export default function ConnectionsPage() {
       case "POSTGRESQL": return "PostgreSQL";
       case "MYSQL": return "MySQL / MariaDB";
       case "GOOGLESHEETS": return "Google Sheets API";
-      case "CSV_PARQUET_FILE": return "CSV / Parquet Upload";
+      case "CSV_PARQUET_FILE": return "CSV / Excel Upload";
+      case "PASTE": return "Dados Colados";
       default: return connType;
     }
   };
@@ -244,9 +300,9 @@ export default function ConnectionsPage() {
                 {conn.type === "POSTGRESQL" || conn.type === "MYSQL" ? (
                   <span>{conn.connectionString ? conn.connectionString.replace(/:([^:@]+)@/, ":***@") : "---"}</span>
                 ) : conn.type === "GOOGLESHEETS" ? (
-                  <span>{conn.sheetUrl || "---"}</span>
+                  <span>{conn.sheetUrl || "---"}{conn.rowCount != null ? ` · ${conn.rowCount} linhas` : ""}</span>
                 ) : (
-                  <span>{conn.fileUrl || "---"}</span>
+                  <span>{conn.rowCount != null ? `${conn.rowCount} linhas importadas` : (conn.fileUrl || "---")}</span>
                 )}
               </div>
 
@@ -302,6 +358,7 @@ export default function ConnectionsPage() {
                     { id: "MYSQL", label: "MySQL / Maria", icon: Database },
                     { id: "GOOGLESHEETS", label: "Google Sheets", icon: FileSpreadsheet },
                     { id: "CSV_PARQUET_FILE", label: "CSV / Excel", icon: FileText },
+                    { id: "PASTE", label: "Colar dados", icon: Copy },
                   ].map((item) => {
                     const SelectedIcon = item.icon;
                     return (
@@ -384,21 +441,39 @@ export default function ConnectionsPage() {
               {type === "CSV_PARQUET_FILE" && (
                 <div>
                   <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                    Importar Arquivo (.csv, .xlsx, .parquet)
+                    Importar Arquivo (.csv, .xlsx, .xls)
                   </label>
                   <div className="border-2 border-dashed border-border rounded-xl p-6 text-center hover:border-primary/40 hover:bg-muted/10 transition-all cursor-pointer relative">
                     <input
                       type="file"
-                      accept=".csv,.xlsx,.parquet"
+                      accept=".csv,.xlsx,.xls"
                       onChange={handleFileUpload}
                       className="absolute inset-0 opacity-0 cursor-pointer"
                     />
                     <UploadCloud className="w-10 h-10 mx-auto text-muted-foreground mb-2" />
                     <span className="text-sm font-medium block">
-                      {isUploading ? "Processando e validando..." : fileName ? fileName : "Clique para selecionar ou arraste o arquivo"}
+                      {isUploading ? "Lendo arquivo..." : fileName ? fileName : "Clique para selecionar ou arraste o arquivo"}
                     </span>
-                    <span className="text-xs text-muted-foreground mt-1 block">Tamanho máximo: 50MB</span>
+                    <span className="text-xs text-muted-foreground mt-1 block">
+                      {fileName && !isUploading ? "Arquivo lido — clique em Testar para conferir as linhas." : "A 1ª linha deve ser o cabeçalho (nomes das colunas)."}
+                    </span>
                   </div>
+                </div>
+              )}
+
+              {type === "PASTE" && (
+                <div>
+                  <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Colar dados (CSV, TSV do Excel/Sheets, ou JSON)
+                  </label>
+                  <textarea
+                    value={pastedData}
+                    onChange={(e) => { setPastedData(e.target.value); setTestState("idle"); }}
+                    rows={6}
+                    placeholder={"nome,canal,valor\nAna,Google,1200\nPedro,Meta,980"}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-muted/20 focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-xs font-mono resize-none"
+                  />
+                  <span className="text-[10px] text-muted-foreground mt-1 block">A 1ª linha deve conter os nomes das colunas (cabeçalho).</span>
                 </div>
               )}
 
@@ -420,9 +495,9 @@ export default function ConnectionsPage() {
                       {testState === "error" && "Erro ao Conectar à Fonte"}
                     </span>
                     <span className="text-xs opacity-80 mt-0.5 block">
-                      {testState === "testing" && "Validando credenciais e acessibilidade externa..."}
-                      {testState === "success" && "Metrika conseguiu autenticar, ler o esquema de tabelas e obter dados de amostra."}
-                      {testState === "error" && "Verifique se a String de Conexão ou URL está correta e se o IP do Metrika está liberado no firewall."}
+                      {testState === "testing" && "Validando credenciais e lendo o esquema real da fonte..."}
+                      {testState === "success" && (testMessage || "Fonte lida com sucesso.")}
+                      {testState === "error" && (testMessage || "Verifique a string de conexão, a URL ou o arquivo.")}
                     </span>
                   </div>
                 </div>

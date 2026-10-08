@@ -87,7 +87,7 @@ async function executeAIRequest(provider: string, systemInstruction: string, use
         "Authorization": `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-20b",
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemInstruction },
@@ -138,33 +138,37 @@ async function executeAIRequest(provider: string, systemInstruction: string, use
     responseText = resJson.content[0].text;
   }
 
-  // 4. HUGGING FACE
+  // 4. HUGGING FACE (novo endpoint OpenAI-compatible do HF Router)
   else if (provider === "huggingface") {
     const apiKey = process.env.HUGGINGFACE_API_KEY;
     if (!apiKey) throw new Error("Chave HUGGINGFACE_API_KEY ausente");
 
-    const response = await fetch("https://api-inference.huggingface.co/models/Qwen/Qwen2.5-7B-Instruct", {
+    const response = await fetch("https://router.huggingface.co/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        inputs: `${systemInstruction}\n\nUser: ${userPrompt}\nAssistant:`
+        model: "Qwen/Qwen2.5-7B-Instruct",
+        messages: [
+          { role: "system", content: systemInstruction },
+          { role: "user", content: userPrompt }
+        ],
+        temperature: 0.2
       })
     });
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(errorText || "Erro no Hugging Face Inference");
+      throw new Error(
+        "Hugging Face: " + (errorText.slice(0, 140) || "erro no Inference Router") +
+        " (habilite um Inference Provider na sua conta HF)"
+      );
     }
 
     const resJson = await response.json();
-    responseText = Array.isArray(resJson) ? resJson[0].generated_text : resJson.generated_text || "";
-    
-    if (responseText.includes("Assistant:")) {
-      responseText = responseText.split("Assistant:").pop() || responseText;
-    }
+    responseText = resJson.choices?.[0]?.message?.content || "";
   }
 
   // 5. OPENROUTER

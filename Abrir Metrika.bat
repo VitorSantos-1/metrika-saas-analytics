@@ -2,7 +2,7 @@
 title Metrika - Iniciando...
 chcp 65001 >nul
 
-set "PROJ=C:\Users\Usuário\OneDrive\Pessoais\Documentos\minha_pasta\Projetos\mini_saas_metrika"
+set "PROJ=C:\dev\metrika"
 set "NODE_EXE=C:\Program Files\nodejs\node.exe"
 
 cd /d "%PROJ%"
@@ -14,9 +14,6 @@ if %errorlevel%==0 (
     start http://localhost:3000
     exit /b
 )
-
-:: Limpa o cache do Turbopack (o OneDrive costuma corromper o .next e derrubar o servidor)
-if exist ".next" rd /s /q ".next"
 
 :: Inicia o servidor em janela separada
 echo Iniciando servidor Metrika...

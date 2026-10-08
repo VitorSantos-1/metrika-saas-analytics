@@ -77,7 +77,7 @@ def search_duckduckgo(query):
         return {"success": False, "error": str(e)}
 
 def analyze_data_with_pandas(data_json, query_instructions):
-    """Processamento inteligente de loja centrales e dados com Pandas/NumPy."""
+    """Processamento inteligente de matrizes e dados com Pandas/NumPy."""
     try:
         import pandas as pd
         import numpy as np

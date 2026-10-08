@@ -1,6 +1,6 @@
 [
   { "id": 1, "nome": "Carlos Souza", "email": "carlos@gmail.com", "canal": "Google Ads", "data": "2026-07-01", "status": "Convertido", "spend": 45.0, "clicks": 12, "ctr": 2.5, "cpc": 3.75 },
-  { "id": 2, "nome": "Carla Lima", "email": "ana.lima@hotmail.com", "canal": "Facebook Ads", "data": "2026-07-01", "status": "Pendente", "spend": 32.5, "clicks": 20, "ctr": 3.1, "cpc": 1.62 },
+  { "id": 2, "nome": "Ana Lima", "email": "ana.lima@hotmail.com", "canal": "Facebook Ads", "data": "2026-07-01", "status": "Pendente", "spend": 32.5, "clicks": 20, "ctr": 3.1, "cpc": 1.62 },
   { "id": 3, "nome": "Juliana Santos", "email": "juli@outlook.com", "canal": "Orgânico", "data": "2026-07-02", "status": "Convertido", "spend": 0.0, "clicks": 5, "ctr": 1.2, "cpc": 0.0 },
   { "id": 4, "nome": "Marcos Silva", "email": "marcos@empresa.com", "canal": "Google Ads", "data": "2026-07-02", "status": "Descartado", "spend": 50.0, "clicks": 15, "ctr": 2.1, "cpc": 3.33 },
   { "id": 5, "nome": "Renata Costa", "email": "renata.c@yahoo.com", "canal": "E-mail", "data": "2026-07-03", "status": "Convertido", "spend": 5.0, "clicks": 35, "ctr": 8.5, "cpc": 0.14 },

@@ -42,6 +42,12 @@ model DataConnection {
   fileUrl          String?
   sheetUrl         String?
   isActive         Boolean  @default(true)
+  // Snapshot dos dados reais ingeridos (CSV/Excel/Sheets/Colar) — JSON: array de linhas
+  sampleData       String?
+  // Esquema real da fonte — JSON: [{ name: string, columns: string[] }]
+  schemaJson       String?
+  // Nº de linhas ingeridas (ou amostradas, no caso de banco)
+  rowCount         Int?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   widgets          Widget[]

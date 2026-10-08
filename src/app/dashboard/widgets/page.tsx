@@ -52,6 +52,15 @@ interface SchemaTable {
   columns: string[];
 }
 
+// Gera uma query de exemplo usando a tabela/colunas REAIS da fonte selecionada
+function defaultQueryFor(type: string, table?: string, columns?: string[]): string {
+  const t = table || "dados";
+  const first = columns?.[0] || "*";
+  if (type === "KPI_CARD") return `SELECT COUNT(*) AS qtd FROM ${t}`;
+  if (type === "TABLE") return `SELECT * FROM ${t} LIMIT 10`;
+  return `SELECT ${first} AS rotulo, COUNT(*) AS qtd FROM ${t} GROUP BY ${first}`;
+}
+
 export default function WidgetsPage() {
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [connections, setConnections] = useState<Option[]>([]);
@@ -75,6 +84,7 @@ export default function WidgetsPage() {
   const [widgetProvider, setWidgetProvider] = useState("gemini");
   const [nlpText, setNlpText] = useState("");
   const [isTranslating, setIsTranslating] = useState(false);
+  const [fillInfo, setFillInfo] = useState("");
 
   // Templates de Mocks para facilitar a vida do usuário
   const jsonTemplates: Record<string, string> = {
@@ -104,7 +114,7 @@ export default function WidgetsPage() {
       { name: "Oeste", value: 20 }
     ], null, 2),
     TABLE: JSON.stringify([
-      { id: "01", user: "Carla Silva", status: "Confirmado", total: "R$ 450" },
+      { id: "01", user: "Ana Silva", status: "Confirmado", total: "R$ 450" },
       { id: "02", user: "Pedro Souza", status: "Pendente", total: "R$ 1.200" },
       { id: "03", user: "Carla Abreu", status: "Confirmado", total: "R$ 980" }
     ], null, 2)
@@ -132,15 +142,21 @@ export default function WidgetsPage() {
     loadData();
   }, []);
 
-  // Monitora a conexão selecionada para carregar as sugestões de tabelas e colunas
+  // Monitora a conexão selecionada para carregar o ESQUEMA REAL (tabelas e colunas)
   useEffect(() => {
     if (connectionId) {
       getSchemaSuggestions(connectionId).then(res => {
-        setSchemaTables(res.tables || []);
+        const tables = res.tables || [];
+        setSchemaTables(tables);
+        // Ajusta a query de exemplo para a tabela real da fonte
+        if (tables.length > 0) {
+          setQuery(defaultQueryFor(type, tables[0].name, tables[0].columns));
+        }
       });
     } else {
       setSchemaTables([]);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionId]);
 
   // Função para executar a IA e auto-preencher os dados baseado no SQL Query
@@ -155,15 +171,17 @@ export default function WidgetsPage() {
     }
 
     setIsFilling(true);
+    setFillInfo("");
     try {
       const res = await generateMockDataFromSQL(connectionId, query, type, widgetProvider);
       if (res.success && res.cachedData) {
         setCachedData(res.cachedData);
+        setFillInfo(`✓ ${res.rowCount ?? 0} linha(s) reais retornadas da fonte.`);
       } else {
-        alert("Falha ao obter dados por IA: " + (res.error || "Erro desconhecido"));
+        alert("Falha ao executar a query na fonte: " + (res.error || "Erro desconhecido"));
       }
     } catch (err: any) {
-      alert("Erro ao chamar IA: " + err.message);
+      alert("Erro ao executar a query: " + err.message);
     } finally {
       setIsFilling(false);
     }
@@ -182,7 +200,7 @@ export default function WidgetsPage() {
 
     setIsTranslating(true);
     try {
-      const res = await translateNLPToSQL(connectionId, nlpText);
+      const res = await translateNLPToSQL(connectionId, nlpText, widgetProvider);
       if (res.success && res.query) {
         setQuery(res.query);
         setNlpText(""); // limpa caixa de entrada
@@ -200,15 +218,10 @@ export default function WidgetsPage() {
   const handleTypeChange = (newType: string) => {
     setType(newType);
     setCachedData(jsonTemplates[newType] || "");
-    
-    // Ajustar query recomendada
-    if (newType === "KPI_CARD") {
-      setQuery("SELECT SUM(valor) FROM vendas");
-    } else if (newType === "TABLE") {
-      setQuery("SELECT id, cliente, status, valor FROM pedidos ORDER BY data DESC LIMIT 3");
-    } else {
-      setQuery("SELECT categoria, COUNT(*) as volume FROM leads GROUP BY categoria");
-    }
+
+    // Ajustar a query recomendada usando a tabela/colunas REAIS da fonte selecionada
+    const t = schemaTables[0];
+    setQuery(defaultQueryFor(newType, t?.name, t?.columns));
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -511,7 +524,7 @@ export default function WidgetsPage() {
                 <label htmlFor="widget-nlp" className="block text-[10px] font-bold text-primary uppercase tracking-wider">
                   Assistente de IA: Escreva o que deseja (Linguagem Natural)
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     id="widget-nlp"
                     type="text"
@@ -520,14 +533,29 @@ export default function WidgetsPage() {
                     placeholder="Ex: ver o faturamento mensal ou leads por canal..."
                     className="flex-1 px-3 py-2 rounded-xl border border-border bg-card text-xs outline-none focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
                   />
-                  <button
-                    type="button"
-                    onClick={handleNLPTranslate}
-                    disabled={isTranslating}
-                    className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-bold text-xs hover:opacity-90 active:scale-95 transition-all shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isTranslating ? "Gerando..." : "Gerar SQL"}
-                  </button>
+                  <div className="flex gap-2 shrink-0">
+                    <select
+                      value={widgetProvider}
+                      onChange={(e) => setWidgetProvider(e.target.value)}
+                      title="Modelo de IA usado para gerar o SQL"
+                      className="text-xs bg-card border border-border px-2 rounded-xl outline-none text-muted-foreground focus:border-primary transition-all cursor-pointer"
+                    >
+                      <option value="gemini">Gemini</option>
+                      <option value="groq">Groq Llama</option>
+                      <option value="openai">OpenAI GPT</option>
+                      <option value="claude">Claude</option>
+                      <option value="huggingface">Hugging Face</option>
+                      <option value="openrouter">OpenRouter</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleNLPTranslate}
+                      disabled={isTranslating}
+                      className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-bold text-xs hover:opacity-90 active:scale-95 transition-all shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isTranslating ? "Gerando..." : "Gerar SQL"}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -588,20 +616,6 @@ export default function WidgetsPage() {
                     Simulação do Retorno (JSON)
                   </label>
                   <div className="flex items-center gap-1.5">
-                    {/* Seletor do Provedor de IA */}
-                    <select
-                      value={widgetProvider}
-                      onChange={(e) => setWidgetProvider(e.target.value)}
-                      className="text-[10px] font-bold bg-card border border-border/80 px-2 py-0.5 rounded outline-none text-muted-foreground focus:border-primary transition-all cursor-pointer"
-                    >
-                      <option value="gemini">Gemini</option>
-                      <option value="groq">Groq Llama</option>
-                      <option value="openai">OpenAI GPT</option>
-                      <option value="claude">Claude</option>
-                      <option value="huggingface">Hugging Face</option>
-                      <option value="openrouter">OpenRouter</option>
-                    </select>
-
                     <button
                       type="button"
                       onClick={handleAutoFill}
@@ -611,12 +625,12 @@ export default function WidgetsPage() {
                       {isFilling ? (
                         <>
                           <RefreshCw className="w-3 h-3 animate-spin" />
-                          Carregando...
+                          Executando...
                         </>
                       ) : (
                         <>
-                          <Sparkles className="w-3 h-3 animate-pulse" />
-                          Auto-Preencher por IA
+                          <Database className="w-3 h-3" />
+                          Executar query (dados reais)
                         </>
                       )}
                     </button>
@@ -630,9 +644,12 @@ export default function WidgetsPage() {
                   onChange={(e) => setCachedData(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted/20 focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm font-mono"
                 />
+                {fillInfo && (
+                  <span className="text-[10px] text-emerald-500 font-semibold mt-1.5 block">{fillInfo}</span>
+                )}
                 <span className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
                   <Info className="w-3.5 h-3.5 text-primary shrink-0" />
-                  Altere os valores acima ou clique em Auto-Preenchido para preencher automaticamente por IA a partir da sua query.
+                  Clique em &quot;Executar query (dados reais)&quot; para rodar o SQL na fonte selecionada e preencher com os números reais dela.
                 </span>
               </div>
 
