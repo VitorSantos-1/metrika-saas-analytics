@@ -2,7 +2,7 @@
 title Metrika - Iniciando...
 chcp 65001 >nul
 
-set "PROJ=C:\dev\metrika"
+set "PROJ=C:\dev\minha_pasta\Projetos\metrika"
 set "NODE_EXE=C:\Program Files\nodejs\node.exe"
 
 cd /d "%PROJ%"
